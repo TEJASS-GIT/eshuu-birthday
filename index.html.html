@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Happy Birthday Eshuu 💕</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Dancing+Script:wght@700&family=Inter:wght@300;400&display=swap');
+
+  *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: #000;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    font-family: 'Inter', sans-serif;
+    gap: 18px;
+  }
+
+  canvas {
+    display: block;
+  }
+
+  .title {
+    font-family: 'Dancing Script', cursive;
+    font-size: clamp(1.6rem, 5vw, 2.4rem);
+    color: #fff;
+    text-align: center;
+    text-shadow: 0 0 16px #ff88cc, 0 0 40px #ff44bb;
+    animation: float-title 3s ease-in-out infinite alternate;
+    line-height: 1.2;
+  }
+  @keyframes float-title {
+    from { transform: translateY(0px); }
+    to   { transform: translateY(-6px); }
+  }
+
+  .subtitle {
+    font-size: 0.78rem;
+    color: #cc88aa;
+    letter-spacing: 4px;
+    text-transform: uppercase;
+    text-align: center;
+  }
+
+  .message {
+    font-size: 0.88rem;
+    color: #bb7799;
+    text-align: center;
+    max-width: 280px;
+    line-height: 1.7;
+    font-style: italic;
+    animation: fade-in 2s ease 0.5s both;
+  }
+  @keyframes fade-in {
+    from { opacity: 0; transform: translateY(8px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+
+  .cake-row {
+    font-size: 1.4rem;
+    letter-spacing: 4px;
+    animation: bounce 1.2s ease-in-out infinite alternate;
+  }
+  @keyframes bounce {
+    from { transform: translateY(0); }
+    to   { transform: translateY(-5px); }
+  }
+
+  /* Falling petals */
+  .petal {
+    position: fixed;
+    pointer-events: none;
+    z-index: 10;
+    font-size: 1rem;
+    animation: fall var(--t) linear infinite;
+    animation-delay: var(--delay);
+    opacity: 0;
+  }
+  @keyframes fall {
+    0%   { transform: translateY(-20px) rotate(0deg); opacity: 0; }
+    8%   { opacity: 1; }
+    92%  { opacity: 0.7; }
+    100% { transform: translateY(105vh) rotate(540deg); opacity: 0; }
+  }
+
+  /* Stars */
+  .star {
+    position: fixed;
+    border-radius: 50%;
+    background: #fff;
+    pointer-events: none;
+    animation: twinkle var(--d) ease-in-out infinite alternate;
+  }
+  @keyframes twinkle {
+    from { opacity: 0.1; }
+    to   { opacity: 0.8; }
+  }
+</style>
+</head>
+<body>
+
+<div class="cake-row">🎂 🕯️ 🎁 🕯️ 🎂</div>
+<h1 class="title">Happy Birthday,<br>Eshuu ✨</h1>
+<p class="subtitle">You're my favourite person</p>
+
+<canvas id="c"></canvas>
+
+<p class="message">"Every moment with you is a gift." 💕</p>
+
+<script>
+// ============================================================
+//  APPROACH: Draw words along the heart outline on a canvas.
+//  The whole canvas rotates in perspective (CSS 3D) while the
+//  canvas itself re-renders each frame so words stay crisp.
+//  We simulate depth by scaling + fading words by their Z.
+// ============================================================
+
+const canvas = document.getElementById('c');
+const ctx    = canvas.getContext('2d');
+
+// Canvas size
+const W = 360, H = 360;
+canvas.width  = W * window.devicePixelRatio;
+canvas.height = H * window.devicePixelRatio;
+canvas.style.width  = W + 'px';
+canvas.style.height = H + 'px';
+ctx.scale(window.devicePixelRatio, window.devicePixelRatio);
+
+// ---- Heart outline points (parametric) ----
+// x = 16sin³t,  y = 13cos t − 5cos2t − 2cos3t − cos4t
+// We sample many points along t ∈ [0, 2π]
+
+const HEART_SCALE = 11;
+const CX = W / 2, CY = H / 2 + 10;
+
+function heartXY(t) {
+  const s = Math.sin(t), c = Math.cos(t);
+  return {
+    x: 16 * s * s * s,
+    y: -(13*c - 5*Math.cos(2*t) - 2*Math.cos(3*t) - Math.cos(4*t))
+  };
+}
+
+// ---- Build word positions along the heart path ----
+// We place words at even arc-length intervals around the heart.
+
+const OUTLINE_STEPS = 2000;  // fine samples for arc length calc
+
+// Build lookup: t → arc length
+let arcTable = [];
+let totalArc = 0;
+let prevPt = heartXY(0);
+for (let i = 0; i <= OUTLINE_STEPS; i++) {
+  const t  = (i / OUTLINE_STEPS) * Math.PI * 2;
+  const pt = heartXY(t);
+  if (i > 0) {
+    const dx = (pt.x - prevPt.x) * HEART_SCALE;
+    const dy = (pt.y - prevPt.y) * HEART_SCALE;
+    totalArc += Math.sqrt(dx*dx + dy*dy);
+  }
+  arcTable.push({ t, arc: totalArc, x: pt.x, y: pt.y });
+  prevPt = pt;
+}
+
+// Given arc distance s, find interpolated point
+function ptAtArc(s) {
+  const smod = ((s % totalArc) + totalArc) % totalArc;
+  let lo = 0, hi = arcTable.length - 1;
+  while (lo < hi - 1) {
+    const mid = (lo + hi) >> 1;
+    if (arcTable[mid].arc <= smod) lo = mid; else hi = mid;
+  }
+  const a = arcTable[lo], b = arcTable[hi];
+  const f = b.arc === a.arc ? 0 : (smod - a.arc) / (b.arc - a.arc);
+  return {
+    x: CX + (a.x + (b.x - a.x) * f) * HEART_SCALE,
+    y: CY + (a.y + (b.y - a.y) * f) * HEART_SCALE,
+    t: a.t + (b.t - a.t) * f
+  };
+}
+
+// ---- Words to place ----
+const PHRASES = [
+  'i love you', 'i love you', 'i love you',
+  'happy birthday', 'eshuu ♡', 'my love',
+  'forever', 'i love you', 'always yours',
+  'i love you', 'my everything'
+];
+
+// How many words fit? Each word takes a fixed arc gap.
+const WORD_ARC_GAP = totalArc / 38;   // ~38 words around the full heart
+const NUM_WORDS = Math.round(totalArc / WORD_ARC_GAP);
+
+// Pre-assign phrase per slot (cycles through)
+const wordSlots = [];
+for (let i = 0; i < NUM_WORDS; i++) {
+  wordSlots.push(PHRASES[i % PHRASES.length]);
+}
+
+// ---- 3D rotation ----
+// We spin the heart around the Y axis. Each word's position on the
+// heart path is (x2d, y2d). We treat x2d - CX as the "X in 3D",
+// y2d - CY as "Y in 3D" (stays fixed), and rotate around Y axis.
+// This gives a genuine heart silhouette as it spins.
+
+let angleY = 0;
+const SPIN_SPEED = 0.008;   // radians per frame
+
+// ---- Gradient colors for glow ----
+function wordColor(depth) {
+  // depth: -1 (back) to +1 (front)
+  const t = (depth + 1) / 2;  // 0..1
+  // front = bright pink-white, back = dim purple
+  const r = Math.round(180 + t * 75);
+  const g = Math.round(60  + t * 80);
+  const b = Math.round(120 + t * 80);
+  const a = 0.25 + t * 0.75;
+  return { r, g, b, a };
+}
+
+// ---- Main render loop ----
+function draw() {
+  ctx.clearRect(0, 0, W, H);
+  angleY += SPIN_SPEED;
+
+  // Collect words with their 3D depth (z) for sorting
+  const items = [];
+
+  for (let i = 0; i < NUM_WORDS; i++) {
+    const arcPos = (i / NUM_WORDS) * totalArc;
+    const pt = ptAtArc(arcPos);
+
+    // x3d is the distance from center horizontally — this is what rotates
+    const x3d = pt.x - CX;
+    const y3d = pt.y - CY;
+
+    // Rotate x3d around Y axis
+    const cosA = Math.cos(angleY);
+    const sinA = Math.sin(angleY);
+    const xRot = x3d * cosA;
+    const zRot = x3d * sinA;   // depth
+
+    // Perspective
+    const perspective = 500;
+    const scale = perspective / (perspective + zRot + 80);
+
+    const screenX = CX + xRot * scale;
+    const screenY = CY + y3d * scale;
+
+    const depth = zRot / 160;  // normalize roughly -1..1
+
+    items.push({ screenX, screenY, scale, depth, text: wordSlots[i], zRot });
+  }
+
+  // Sort back to front (painter's algorithm) so front words overlap back
+  items.sort((a, b) => a.zRot - b.zRot);
+
+  // Draw each word
+  for (const item of items) {
+    const { screenX, screenY, scale, depth, text } = item;
+    const { r, g, b, a } = wordColor(depth);
+
+    const fontSize = Math.max(5, Math.round(11 * scale));
+    ctx.save();
+    ctx.translate(screenX, screenY);
+
+    // Glow layers (back-facing = subtle, front = vivid)
+    const glowStrength = 0.3 + ((depth + 1) / 2) * 0.7;
+
+    ctx.font = `${fontSize}px 'Inter', sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.letterSpacing = '1px';
+
+    // Outer glow
+    ctx.shadowColor = `rgba(255, 100, 180, ${glowStrength * 0.9})`;
+    ctx.shadowBlur = 12 * scale;
+    ctx.fillStyle = `rgba(${r},${g},${b},${a * 0.4})`;
+    ctx.fillText(text, 0, 0);
+
+    // Inner bright glow
+    ctx.shadowBlur = 5 * scale;
+    ctx.shadowColor = `rgba(255, 180, 220, ${glowStrength})`;
+    ctx.fillStyle = `rgba(${r},${g},${b},${a})`;
+    ctx.fillText(text, 0, 0);
+
+    ctx.restore();
+  }
+
+  requestAnimationFrame(draw);
+}
+draw();
+
+// ---- Starfield ----
+for (let i = 0; i < 100; i++) {
+  const s = document.createElement('div');
+  s.className = 'star';
+  const sz = Math.random() * 2 + 0.5;
+  s.style.cssText = `
+    width:${sz}px; height:${sz}px;
+    left:${Math.random()*100}%;
+    top:${Math.random()*100}%;
+    --d:${2+Math.random()*4}s;
+    animation-delay:${Math.random()*5}s;
+  `;
+  document.body.appendChild(s);
+}
+
+// ---- Falling petals ----
+const PETALS = ['🌸','💗','✨','🌷','💖','🎀','💕','🌺'];
+for (let i = 0; i < 25; i++) {
+  const p = document.createElement('div');
+  p.className = 'petal';
+  p.textContent = PETALS[i % PETALS.length];
+  p.style.cssText = `
+    left:${Math.random()*100}%;
+    --t:${5+Math.random()*7}s;
+    --delay:${Math.random()*7}s;
+  `;
+  document.body.appendChild(p);
+}
+
+// ---- Click = burst of hearts ----
+canvas.addEventListener('click', () => {
+  for (let i = 0; i < 10; i++) {
+    const p = document.createElement('div');
+    p.className = 'petal';
+    p.textContent = ['💖','💗','💝','💓','✨'][Math.floor(Math.random()*5)];
+    p.style.cssText = `
+      left:${25+Math.random()*50}%;
+      font-size:1.5rem;
+      --t:${2+Math.random()*3}s;
+      --delay:${Math.random()*0.4}s;
+    `;
+    document.body.appendChild(p);
+    setTimeout(() => p.remove(), 6000);
+  }
+});
+</script>
+</body>
+</html>
